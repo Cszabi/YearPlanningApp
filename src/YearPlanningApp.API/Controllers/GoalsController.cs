@@ -1,3 +1,5 @@
+using FluentValidation;
+using FluentValidation.Results;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -83,16 +85,42 @@ public class GoalsController : ControllerBase
         );
     }
 
+    // DELETE /api/v1/goals/{id}  (soft delete)
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> DeleteGoal(Guid id, CancellationToken ct)
+    {
+        var result = await _mediator.Send(new DeleteGoalCommand(id), ct);
+        return result.Match(
+            _ => Ok(Envelope.Success("Goal deleted.")),
+            notFound => (IActionResult)NotFound(Envelope.NotFound(notFound))
+        );
+    }
+
     // PATCH /api/v1/goals/{id}/status
     [HttpPatch("{id:guid}/status")]
     public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] UpdateStatusRequest body, CancellationToken ct)
     {
-        var command = new UpdateGoalStatusCommand(id, body.Year, Enum.Parse<GoalStatus>(body.Status, true));
+        var command = new UpdateGoalStatusCommand(id, body.Year, ParseEnum<GoalStatus>(body.Status, nameof(body.Status)));
         var result = await _mediator.Send(command, ct);
         return result.Match(
             goal => Ok(Envelope.Success(goal)),
             notFound => (IActionResult)NotFound(Envelope.NotFound(notFound))
         );
+    }
+
+    // Parses an enum from request input, returning a 400 (via ValidationException →
+    // ExceptionHandlingMiddleware) for undefined values instead of letting a raw
+    // ArgumentException bubble up as a 500.
+    private static TEnum ParseEnum<TEnum>(string value, string field) where TEnum : struct, Enum
+    {
+        if (Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
+            return parsed;
+
+        var allowed = string.Join(", ", Enum.GetNames<TEnum>());
+        throw new ValidationException(
+        [
+            new ValidationFailure(field, $"'{value}' is not a valid {typeof(TEnum).Name}. Allowed values: {allowed}.")
+        ]);
     }
 
     // PUT /api/v1/goals/{id}/smart

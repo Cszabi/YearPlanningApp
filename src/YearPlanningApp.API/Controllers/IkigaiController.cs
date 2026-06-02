@@ -86,7 +86,8 @@ public class IkigaiController : ControllerBase
         var result = await _mediator.Send(new SaveNorthStarCommand(year, body.Statement), ct);
         return result.Match(
             ns => Ok(Envelope.Success(ns)),
-            error => (IActionResult)BadRequest(Envelope.ValidationError(error))
+            notFound => (IActionResult)NotFound(Envelope.NotFound(notFound)),
+            error => BadRequest(Envelope.ValidationError(error))
         );
     }
 

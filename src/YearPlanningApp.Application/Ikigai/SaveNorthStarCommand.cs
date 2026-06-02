@@ -9,7 +9,7 @@ using YearPlanningApp.Domain.Interfaces;
 namespace YearPlanningApp.Application.Ikigai;
 
 public record SaveNorthStarCommand(int Year, string Statement)
-    : ICommand<OneOf<NorthStarDto, ValidationError>>, IAuthenticatedCommand;
+    : ICommand<OneOf<NorthStarDto, NotFoundError, ValidationError>>, IAuthenticatedCommand;
 
 public class SaveNorthStarCommandValidator : AbstractValidator<SaveNorthStarCommand>
 {
@@ -21,7 +21,7 @@ public class SaveNorthStarCommandValidator : AbstractValidator<SaveNorthStarComm
 }
 
 public class SaveNorthStarCommandHandler
-    : ICommandHandler<SaveNorthStarCommand, OneOf<NorthStarDto, ValidationError>>
+    : ICommandHandler<SaveNorthStarCommand, OneOf<NorthStarDto, NotFoundError, ValidationError>>
 {
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService _currentUser;
@@ -32,11 +32,19 @@ public class SaveNorthStarCommandHandler
         _currentUser = currentUser;
     }
 
-    public async ValueTask<OneOf<NorthStarDto, ValidationError>> Handle(
+    public async ValueTask<OneOf<NorthStarDto, NotFoundError, ValidationError>> Handle(
         SaveNorthStarCommand command, CancellationToken ct)
     {
+        // A NorthStar is owned by the year's IkigaiJourney (required FK journey_id).
+        // Resolve it first — without it the insert violates the FK constraint and the
+        // North Star is silently never persisted.
+        var journey = await _uow.Ikigai.GetJourneyByUserAndYearAsync(_currentUser.UserId, command.Year, ct);
+        if (journey is null)
+            return new NotFoundError("IkigaiJourney", Guid.Empty);
+
         var northStar = new NorthStar
         {
+            JourneyId = journey.Id,
             UserId = _currentUser.UserId,
             Year = command.Year,
             Statement = command.Statement
