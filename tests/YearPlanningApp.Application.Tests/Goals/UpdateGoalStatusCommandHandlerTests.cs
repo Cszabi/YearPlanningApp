@@ -49,6 +49,29 @@ public class UpdateGoalStatusCommandHandlerTests
         result.AsT0.Status.ShouldBe(GoalStatus.Paused.ToString());
     }
 
+    // Regression for bug 2: every defined GoalStatus must transition without error.
+    // (The 500 was caused by undefined enum strings — "Abandoned"/"OnHold" — at the
+    // controller boundary; "Paused"/"Dropped" are the real domain equivalents.)
+    [Theory]
+    [InlineData(GoalStatus.Active)]
+    [InlineData(GoalStatus.Paused)]
+    [InlineData(GoalStatus.Achieved)]
+    [InlineData(GoalStatus.Dropped)]
+    public async Task Handle_ShouldUpdateStatus_ForEveryDefinedStatus(GoalStatus status)
+    {
+        var goal = BuildGoal();
+        _uow.Goals.GetByIdAsync(goal.Id, Arg.Any<CancellationToken>()).Returns(goal);
+
+        var result = await _handler.Handle(
+            new UpdateGoalStatusCommand(goal.Id, 2026, status),
+            CancellationToken.None);
+
+        result.IsT0.ShouldBeTrue();
+        result.AsT0.Status.ShouldBe(status.ToString());
+        _uow.Goals.Received().Update(goal);
+        await _uow.Received().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Handle_ShouldReturnNotFoundError_WhenGoalDoesNotExist()
     {
