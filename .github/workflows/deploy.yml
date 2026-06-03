@@ -1,0 +1,42 @@
+name: Deploy
+
+# Auto-deploy flowkigai to the Hetzner VPS on every push to master.
+# The server builds the API image locally (docker-compose.prod.yml uses `build:`),
+# so this workflow only needs to SSH in, pull, and rebuild. EF migrations run
+# automatically on API startup.
+#
+# Required GitHub repository secrets (Settings → Secrets and variables → Actions):
+#   VPS_HOST     – server IP (178.104.65.177)
+#   VPS_USER     – login user on the server (e.g. deploy)
+#   VPS_SSH_KEY  – full private SSH key authorized on the server
+# Optional:
+#   VPS_APP_DIR  – repo path on the server (defaults to ~/flowkigai)
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Pull & rebuild on VPS
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to VPS
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -e
+            cd "${{ secrets.VPS_APP_DIR || '~/flowkigai' }}"
+            git fetch --all
+            git reset --hard origin/master
+            docker compose -f docker-compose.prod.yml up -d --build
+            docker image prune -f
+            echo "Deploy complete: $(git rev-parse --short HEAD)"
