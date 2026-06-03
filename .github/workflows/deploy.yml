@@ -10,7 +10,11 @@ name: Deploy
 #   VPS_USER     – login user on the server (e.g. deploy)
 #   VPS_SSH_KEY  – full private SSH key authorized on the server
 # Optional:
-#   VPS_APP_DIR  – repo path on the server (defaults to ~/flowkigai)
+#   VPS_APP_DIR  – repo path on the server (defaults to $HOME/flowkigai)
+#
+# The server's Caddyfile is intentionally HTTP-only (`:80 reverse_proxy api:8080`,
+# TLS terminated upstream). It is preserved across the deploy so the reset never
+# clobbers the working network/TLS config.
 
 on:
   push:
@@ -34,9 +38,12 @@ jobs:
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
             set -e
-            cd "${{ secrets.VPS_APP_DIR || '~/flowkigai' }}"
-            git fetch --all
+            cd "${{ secrets.VPS_APP_DIR || '$HOME/flowkigai' }}"
+            # Preserve the server-local Caddyfile across the hard reset
+            cp -f Caddyfile /tmp/caddyfile.bak 2>/dev/null || true
+            git fetch origin master
             git reset --hard origin/master
+            cp -f /tmp/caddyfile.bak Caddyfile 2>/dev/null || true
             docker compose -f docker-compose.prod.yml up -d --build
             docker image prune -f
             echo "Deploy complete: $(git rev-parse --short HEAD)"
